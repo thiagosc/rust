@@ -40,6 +40,7 @@ const STAGE0_MISSING_TARGETS: &[&str] = &[
     "aarch64-vega-linux-gnu",
     "arm64ec-pc-windows-gnullvm",
     "armv7-vega-linux-gnueabihf",
+    "riscv64gc-unknown-xrs",
     "x86_64-vega-linux-gnu",
 ];
 
@@ -244,6 +245,11 @@ than building it.
         }
 
         if target.contains("motor") {
+            continue;
+        }
+
+        // xrs has no C toolchain: everything is Rust, linked by rust-lld.
+        if target.contains("xrs") {
             continue;
         }
 

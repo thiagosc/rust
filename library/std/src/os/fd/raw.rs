@@ -7,7 +7,7 @@ use hermit_abi as libc;
 #[cfg(target_os = "motor")]
 use moto_rt::libc;
 
-#[cfg(target_os = "motor")]
+#[cfg(any(target_os = "motor", target_os = "xrs"))]
 use super::owned::OwnedFd;
 use crate::alloc::Allocator;
 #[cfg(not(target_os = "trusty"))]
@@ -16,7 +16,7 @@ use crate::io;
 use crate::macros::rustdoc_skip_body;
 #[cfg(target_os = "hermit")]
 use crate::os::hermit::io::OwnedFd;
-#[cfg(all(not(target_os = "hermit"), not(target_os = "motor")))]
+#[cfg(all(not(target_os = "hermit"), not(target_os = "motor"), not(target_os = "xrs")))]
 use crate::os::raw;
 #[cfg(all(doc, not(any(target_family = "wasm", target_env = "sgx", target_os = "l4re"))))]
 use crate::os::unix::io::AsFd;
@@ -24,13 +24,15 @@ use crate::os::unix::io::AsFd;
 use crate::os::unix::io::OwnedFd;
 #[cfg(target_os = "wasi")]
 use crate::os::wasi::io::OwnedFd;
+#[cfg(target_os = "xrs")]
+use crate::sys::libc;
 #[cfg(not(target_os = "trusty"))]
 use crate::sys::{AsInner, FromInner, IntoInner};
 
 /// Raw file descriptors.
 #[stable(feature = "rust1", since = "1.0.0")]
 pub type RawFd = cfg_select! {
-    any(target_os = "hermit", target_os = "motor") => i32,
+    any(target_os = "hermit", target_os = "motor", target_os = "xrs") => i32,
     _ => raw::c_int,
 };
 

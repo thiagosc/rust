@@ -41,6 +41,10 @@ cfg_select! {
         mod xous;
         pub use xous::*;
     }
+    target_os = "xrs" => {
+        mod xrs;
+        pub use xrs::*;
+    }
     target_os = "zkvm" => {
         mod zkvm;
         pub use zkvm::*;

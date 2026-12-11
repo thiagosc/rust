@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "abi"
+version = "0.2.0"
+dependencies = [
+ "rustc-std-workspace-core",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -357,6 +364,7 @@ dependencies = [
  "wasip2",
  "wasip3",
  "windows-link",
+ "xrs-rt",
 ]
 
 [[package]]
@@ -463,5 +471,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "53cb4b5556c3a791e86838ea287782bdafa704d55b0e68b5b81a3a16b9ea5f4b"
 dependencies = [
  "rustc-std-workspace-alloc",
+ "rustc-std-workspace-core",
+]
+
+[[package]]
+name = "xrs-rt"
+version = "0.2.0"
+dependencies = [
+ "abi",
  "rustc-std-workspace-core",
 ]

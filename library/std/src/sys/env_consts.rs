@@ -411,6 +411,17 @@ pub mod os {
     pub const EXE_EXTENSION: &str = "exe";
 }
 
+#[cfg(target_os = "xrs")]
+pub mod os {
+    pub const FAMILY: &str = "";
+    pub const OS: &str = "xrs";
+    pub const DLL_PREFIX: &str = "";
+    pub const DLL_SUFFIX: &str = "";
+    pub const DLL_EXTENSION: &str = "";
+    pub const EXE_SUFFIX: &str = "";
+    pub const EXE_EXTENSION: &str = "";
+}
+
 #[cfg(target_os = "zkvm")]
 pub mod os {
     pub const FAMILY: &str = "";

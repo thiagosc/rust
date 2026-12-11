@@ -73,6 +73,7 @@ cfg_select! {
     target_os = "trusty",
     target_os = "wasi",
     target_os = "motor",
+    target_os = "xrs",
     doc
 ))]
 pub mod fd;
@@ -145,3 +146,5 @@ pub mod vita;
 pub mod vxworks;
 #[cfg(target_os = "xous")]
 pub mod xous;
+#[cfg(target_os = "xrs")]
+pub mod xrs;

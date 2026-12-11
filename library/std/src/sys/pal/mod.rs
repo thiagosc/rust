@@ -44,6 +44,10 @@ cfg_select! {
         mod xous;
         pub use self::xous::*;
     }
+    target_os = "xrs" => {
+        mod xrs;
+        pub use self::xrs::*;
+    }
     target_os = "uefi" => {
         mod uefi;
         pub use self::uefi::*;

@@ -58,6 +58,18 @@ cfg_select! {
         mod windows;
         use windows as imp;
     }
+    target_os = "xrs" => {
+        mod xrs;
+        #[expect(dead_code)]
+        mod unsupported;
+        mod imp {
+            pub use super::unsupported::{
+                JoinPathsError, SplitPaths, SplitPathsRef, current_exe, home_dir, join_paths,
+                split_paths, split_paths_ref,
+            };
+            pub use super::xrs::{chdir, getcwd, temp_dir};
+        }
+    }
     _ => {
         mod unsupported;
         use unsupported as imp;

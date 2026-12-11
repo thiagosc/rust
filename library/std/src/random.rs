@@ -113,6 +113,7 @@ use crate::sys::random as sys;
 /// WASIp1                 | [`random_get`](https://github.com/WebAssembly/WASI/blob/wasi-0.1/preview1/docs.md#-random_getbuf-pointeru8-buf_len-size---result-errno)
 /// WASIp2                 | [`get-random-bytes`]
 /// WASIp3                 | [`get-random-bytes`]
+/// xrs                    | `/dev/urandom` (a virtio entropy device)
 /// ZKVM                   | `sys_rand`
 ///
 /// Note that the sources used might change over time.

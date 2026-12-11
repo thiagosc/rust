@@ -18,9 +18,12 @@ use crate::mem::ManuallyDrop;
     target_env = "sgx",
     target_os = "hermit",
     target_os = "trusty",
-    target_os = "motor"
+    target_os = "motor",
+    target_os = "xrs"
 )))]
 use crate::sys::cvt;
+#[cfg(target_os = "xrs")]
+use crate::sys::libc;
 #[cfg(not(target_os = "trusty"))]
 use crate::sys::{AsInner, FromInner, IntoInner};
 use crate::{fmt, io};
@@ -138,6 +141,13 @@ impl BorrowedFd<'_> {
                 let fd = moto_rt::fs::duplicate(self.as_raw_fd())
                     .map_err(crate::sys::map_motor_error)?;
                 Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+            }
+            target_os = "xrs" => {
+                // Closed on exec, as on Unix; not below 3, kept for stdio.
+                let fd =
+                    xrs_rt::posix::fcntl(self.as_raw_fd(), xrs_rt::abi::fs::F_DUPFD_CLOEXEC, 3)
+                        .map_err(crate::sys::error)?;
+                Ok(unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
             }
             unix => {
                 // We want to atomically duplicate this file descriptor and set the
@@ -360,7 +370,7 @@ impl From<OwnedFd> for fs::File {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl AsFd for crate::net::TcpStream {
     #[inline]
     #[rustdoc_skip_body]
@@ -370,7 +380,7 @@ impl AsFd for crate::net::TcpStream {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl From<crate::net::TcpStream> for OwnedFd {
     /// Takes ownership of a [`TcpStream`](crate::net::TcpStream)'s socket file descriptor.
     #[inline]
@@ -381,7 +391,7 @@ impl From<crate::net::TcpStream> for OwnedFd {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl From<OwnedFd> for crate::net::TcpStream {
     #[inline]
     #[rustdoc_skip_body]
@@ -393,7 +403,7 @@ impl From<OwnedFd> for crate::net::TcpStream {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl AsFd for crate::net::TcpListener {
     #[inline]
     #[rustdoc_skip_body]
@@ -403,7 +413,7 @@ impl AsFd for crate::net::TcpListener {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl From<crate::net::TcpListener> for OwnedFd {
     /// Takes ownership of a [`TcpListener`](crate::net::TcpListener)'s socket file descriptor.
     #[inline]
@@ -414,7 +424,7 @@ impl From<crate::net::TcpListener> for OwnedFd {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl From<OwnedFd> for crate::net::TcpListener {
     #[inline]
     #[rustdoc_skip_body]
@@ -426,7 +436,7 @@ impl From<OwnedFd> for crate::net::TcpListener {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl AsFd for crate::net::UdpSocket {
     #[inline]
     #[rustdoc_skip_body]
@@ -436,7 +446,7 @@ impl AsFd for crate::net::UdpSocket {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl From<crate::net::UdpSocket> for OwnedFd {
     /// Takes ownership of a [`UdpSocket`](crate::net::UdpSocket)'s file descriptor.
     #[inline]
@@ -447,7 +457,7 @@ impl From<crate::net::UdpSocket> for OwnedFd {
 }
 
 #[stable(feature = "io_safety", since = "1.63.0")]
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 impl From<OwnedFd> for crate::net::UdpSocket {
     #[inline]
     #[rustdoc_skip_body]
@@ -499,7 +509,7 @@ pub(crate) macro unsafe_impl_fd_asrefs {
     )*}
 }
 
-#[cfg(not(target_os = "trusty"))]
+#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
 unsafe_impl_fd_asrefs!(
     crate::fs::File,
     crate::net::TcpStream,
@@ -507,7 +517,11 @@ unsafe_impl_fd_asrefs!(
     crate::net::UdpSocket,
 );
 
-#[cfg(unix)]
+// xrs has no sockets yet.
+#[cfg(target_os = "xrs")]
+unsafe_impl_fd_asrefs!(crate::fs::File);
+
+#[cfg(any(unix, target_os = "xrs"))]
 unsafe_impl_fd_asrefs!(io::PipeWriter, io::PipeReader);
 
 #[stable(feature = "asfd_ptrs", since = "1.64.0")]

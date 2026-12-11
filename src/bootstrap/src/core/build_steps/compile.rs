@@ -673,6 +673,12 @@ pub fn std_cargo(
         features += &builder.std_features(target);
         features.push_str(compiler_builtins_c_feature);
 
+        // xrs has no libc: memcpy, memset, strlen and the like come from
+        // compiler-builtins.
+        if target.contains("-xrs") {
+            features += " compiler-builtins-mem";
+        }
+
         cargo
             .arg("--features")
             .arg(features)

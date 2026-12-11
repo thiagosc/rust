@@ -36,6 +36,10 @@ cfg_select! {
         mod xous;
         use xous as imp;
     }
+    target_os = "xrs" => {
+        mod xrs;
+        use xrs as imp;
+    }
     _ => {
         mod unsupported;
         use unsupported as imp;

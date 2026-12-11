@@ -10,6 +10,7 @@
     target_os = "uefi",
     target_os = "wasi",
     target_os = "xous",
+    target_os = "xrs",
 ))]
 mod common;
 
@@ -59,6 +60,10 @@ cfg_select! {
     target_os = "xous" => {
         mod xous;
         pub use xous::*;
+    }
+    target_os = "xrs" => {
+        mod xrs;
+        pub use xrs::*;
     }
     target_os = "zkvm" => {
         mod zkvm;

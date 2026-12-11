@@ -20,6 +20,10 @@ mod is_terminal {
             mod motor;
             pub use motor::*;
         }
+        target_os = "xrs" => {
+            mod xrs;
+            pub use xrs::*;
+        }
         _ => {
             mod unsupported;
             pub use unsupported::*;

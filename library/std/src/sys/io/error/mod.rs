@@ -31,6 +31,10 @@ cfg_select! {
         mod xous;
         pub use xous::*;
     }
+    target_os = "xrs" => {
+        mod xrs;
+        pub use xrs::*;
+    }
     any(target_os = "vexos", target_family = "wasm", target_os = "zkvm", target_os = "trusty") => {
         mod generic;
         pub use generic::*;

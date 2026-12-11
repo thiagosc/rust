@@ -104,6 +104,10 @@ cfg_select! {
         mod xous;
         use xous as imp;
     }
+    target_os = "xrs" => {
+        mod xrs;
+        use xrs as imp;
+    }
     target_os = "zkvm" => {
         mod zkvm;
         use zkvm as imp;

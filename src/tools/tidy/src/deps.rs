@@ -529,6 +529,7 @@ const PERMITTED_STDLIB_DEPS_LOCATION: ListLocation = location!(+2);
 
 const PERMITTED_STDLIB_DEPENDENCIES: &[&str] = &[
     // tidy-alphabetical-start
+    "abi", // xrs, via xrs-rt
     "addr2line",
     "adler2",
     "cc",
@@ -563,6 +564,7 @@ const PERMITTED_STDLIB_DEPENDENCIES: &[&str] = &[
     "windows-link",
     "windows-sys@0.61.100", // Enforce the usage of our dummy windows-sys patch. Keep version in sync.
     "wit-bindgen",
+    "xrs-rt",
     // tidy-alphabetical-end
 ];
 

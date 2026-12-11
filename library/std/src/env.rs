@@ -1169,6 +1169,7 @@ pub mod consts {
     /// * `"watchos"`
     /// * `"windows"`
     /// * `"xous"`
+    /// * `"xrs"`
     // tidy-alphabetical-end
     ///
     /// </details>

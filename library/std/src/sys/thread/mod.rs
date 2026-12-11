@@ -118,6 +118,13 @@ cfg_select! {
             set_name_wide, sleep, yield_now,
         };
     }
+    target_os = "xrs" => {
+        mod xrs;
+        pub use xrs::{
+            DEFAULT_MIN_STACK_SIZE, Thread, available_parallelism, current_os_id, set_name, sleep,
+            yield_now,
+        };
+    }
     target_os = "xous" => {
         mod xous;
         pub use xous::{DEFAULT_MIN_STACK_SIZE, Thread, available_parallelism, sleep, yield_now};
