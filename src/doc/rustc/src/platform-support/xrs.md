@@ -28,7 +28,8 @@ processes (`fork`, `dup2` and `execve` underneath, with programs looked up
 in `PATH`), `Instant` and `SystemTime` (the RISC-V `time` counter, read
 with `rdtime`), `thread::sleep`, and threads with native thread-local
 storage (local-exec: `std` gives each thread a copy of the TLS segment and
-points `tp` at it), futex-based locks, random data (`/dev/urandom`, which
+points `tp` at it) and stacks with a guard page (the main thread's
+included, 1 MiB), futex-based locks, random data (`/dev/urandom`, which
 the system reads from a virtio entropy device), `IsTerminal` and
 `std::os::fd`. Not yet: networking.
 

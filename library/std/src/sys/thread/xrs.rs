@@ -1,21 +1,22 @@
 //! Threads of xrs. PM creates a thread in the process (THREAD_CREATE) on a
-//! stack std allocates, and std gives it its own thread-local storage
-//! (`tp`). A thread ends with THREAD_EXIT, which has PM clear the thread's
+//! stack std maps in the map region, with a guard page below it
+//! (`pal::stack`), and std gives it its own thread-local storage (`tp`). A thread ends with THREAD_EXIT, which has PM clear the thread's
 //! `alive` word once it is gone and wake whoever waits on it: `join` waits
 //! for that, and only then frees the stack. A detached thread's memory is
 //! freed later, by the next spawn, once its word is clear.
 
 use xrs_rt::posix;
 
-use crate::alloc::{GlobalAlloc, Layout, System};
 use crate::num::NonZero;
 use crate::sync::atomic::{Atomic, AtomicU32, Ordering};
+use crate::sys::pal::stack::{self, Stack};
 use crate::sys::pal::{cvt, tls};
 use crate::thread::ThreadInit;
 use crate::time::Duration;
 use crate::{io, mem};
 
-/// Programs grow the heap with real pages, so stacks stay small.
+/// The pages of a stack are real memory, all mapped when the thread starts,
+/// so stacks stay small.
 pub const DEFAULT_MIN_STACK_SIZE: usize = 256 * 1024;
 
 /// What a thread needs, shared by it and its `Thread` handle. `tls` comes
@@ -26,8 +27,7 @@ struct Control {
     tls: *mut u8,
     /// 1 while the thread lives; PM writes 0 once it is gone.
     alive: AtomicU32,
-    stack: *mut u8,
-    stack_layout: Layout,
+    stack: Stack,
     /// Taken by the thread when it starts.
     init: Option<Box<ThreadInit>>,
 }
@@ -41,7 +41,7 @@ impl Control {
         // SAFETY: the caller's; `this` came from `Box::into_raw`.
         unsafe {
             let c = Box::from_raw(this);
-            System.dealloc(c.stack, c.stack_layout);
+            stack::free(c.stack);
             tls::free_block(c.tls);
         }
     }
@@ -105,31 +105,21 @@ impl Thread {
     // unsafe: see thread::Builder::spawn_unchecked for safety requirements
     pub unsafe fn new(stack: usize, init: Box<ThreadInit>) -> io::Result<Thread> {
         reap();
-        let stack_size = stack.max(DEFAULT_MIN_STACK_SIZE).next_multiple_of(16);
-        let stack_layout = Layout::from_size_align(stack_size, 16).map_err(|_| no_memory())?;
-        // SAFETY: the layout is not empty.
-        let stack = unsafe { System.alloc(stack_layout) };
-        if stack.is_null() {
+        let Some(stack) = stack::alloc(stack.max(DEFAULT_MIN_STACK_SIZE)) else {
             return Err(no_memory());
-        }
+        };
         let tls = tls::new_block();
         if tls.is_null() {
-            // SAFETY: allocated above.
-            unsafe { System.dealloc(stack, stack_layout) };
+            // SAFETY: no thread runs on it.
+            unsafe { stack::free(stack) };
             return Err(no_memory());
         }
-        let control = Box::into_raw(Box::new(Control {
-            tls,
-            alive: AtomicU32::new(1),
-            stack,
-            stack_layout,
-            init: Some(init),
-        }));
-        // SAFETY: the stack is `stack_size` bytes long.
-        let sp = unsafe { stack.add(stack_size) };
+        let sp = stack.top();
+        let control =
+            Box::into_raw(Box::new(Control { tls, alive: AtomicU32::new(1), stack, init: Some(init) }));
         let r = posix::thread_create_raw(
             (thread_entry as *const ()).addr() as u64,
-            sp.addr() as u64,
+            sp as u64,
             control.addr() as u64,
         );
         match cvt(r) {
@@ -184,8 +174,9 @@ pub fn current_os_id() -> Option<u64> {
     Some(posix::self_endpoint() as i64 as u64)
 }
 
+/// YIELD: the other ready threads of this thread's queue run first.
 pub fn yield_now() {
-    // xrs has no call to give up the processor; the clock tick preempts.
+    xrs_rt::ipc::yield_now();
 }
 
 pub fn set_name(_name: &crate::ffi::CStr) {}
