@@ -31,7 +31,9 @@ storage (local-exec: `std` gives each thread a copy of the TLS segment and
 points `tp` at it) and stacks with a guard page (the main thread's
 included, 1 MiB), futex-based locks, random data (`/dev/urandom`, which
 the system reads from a virtio entropy device), `IsTerminal` and
-`std::os::fd`. Not yet: networking.
+`std::os::fd`, and `std::net` (TCP and UDP over IPv4 and IPv6, sockets
+being file descriptors; host names from `/etc/hosts`, then DNS). Not
+supported: multicast.
 
 ## Building the target
 

@@ -13,8 +13,7 @@ mod raw;
 mod owned;
 
 // Implementations for `AsRawFd` etc. for network types.
-// xrs has no sockets yet.
-#[cfg(not(any(target_os = "trusty", target_os = "xrs")))]
+#[cfg(not(target_os = "trusty"))]
 mod net;
 
 // Implementation of stdio file descriptor constants.

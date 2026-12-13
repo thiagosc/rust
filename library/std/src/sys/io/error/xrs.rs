@@ -41,6 +41,17 @@ pub fn decode_error_kind(errno: i32) -> io::ErrorKind {
         EACCES | EPERM => PermissionDenied,
         ENOSYS => Unsupported,
         EAGAIN => WouldBlock,
+        EADDRINUSE => AddrInUse,
+        EADDRNOTAVAIL => AddrNotAvailable,
+        ECONNABORTED => ConnectionAborted,
+        ECONNREFUSED => ConnectionRefused,
+        ECONNRESET => ConnectionReset,
+        EHOSTUNREACH => HostUnreachable,
+        EINPROGRESS => InProgress,
+        ENETDOWN => NetworkDown,
+        ENETUNREACH => NetworkUnreachable,
+        ENOTCONN => NotConnected,
+        ETIMEDOUT => TimedOut,
         _ => Uncategorized,
     }
 }
