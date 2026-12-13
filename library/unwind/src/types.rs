@@ -56,7 +56,7 @@ pub struct _Unwind_Exception {
 }
 
 // Check the size of _Unwind_Exception against the source of truth when using the unwinding crate.
-#[cfg(any(target_os = "xous", target_os = "qtee"))]
+#[cfg(any(target_os = "xous", target_os = "qtee", target_os = "xrs"))]
 const _: () = {
     assert!(size_of::<unwinding::abi::UnwindException>() == size_of::<_Unwind_Exception>());
 };

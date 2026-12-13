@@ -1,4 +1,4 @@
-use crate::spec::{Cc, LinkerFlavor, Lld, Os, PanicStrategy, RelocModel, TargetOptions, TlsModel};
+use crate::spec::{Cc, LinkerFlavor, Lld, Os, RelocModel, TargetOptions, TlsModel};
 
 /// Options shared by the targets of xrs, a microkernel in the style of
 /// MINIX 3. Programs are static ELF executables linked by `rust-lld` at a
@@ -20,8 +20,11 @@ pub(crate) fn opts() -> TargetOptions {
         has_thread_local: true,
         tls_model: TlsModel::LocalExec,
         main_needs_argc_argv: true,
-        panic_strategy: PanicStrategy::Abort,
-        eh_frame_header: false,
+        // Panics unwind (the default strategy). Unwind tables, and the
+        // binary search table of .eh_frame_hdr: the unwinder (the
+        // `unwinding` crate) walks the stack for panics and backtraces.
+        default_uwtable: true,
+        eh_frame_header: true,
         emit_debug_gdb_scripts: false,
         ..
     }

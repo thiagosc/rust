@@ -20,7 +20,10 @@ memory manager, file server) through the `xrs-rt` crate, and
 `compiler-builtins` provides `memcpy` and the like.
 
 `extern "C"` follows the standard RISC-V ELF psABI with the `lp64d` ABI.
-Panics abort (`panic = "abort"`); there is no unwinder.
+Panics unwind: the unwinder is the `unwinding` crate (Rust, no C), which
+reads `.eh_frame` through `.eh_frame_hdr`; the linker script keeps both in
+the text segment. Backtraces are symbolized from the program's file, found
+through `env::current_exe` (the path the file server recorded at exec).
 
 The standard library supports the command line, environment variables,
 standard input and output, the heap, files and directories, pipes,
@@ -29,7 +32,8 @@ in `PATH`), `Instant` and `SystemTime` (the RISC-V `time` counter, read
 with `rdtime`), `thread::sleep`, and threads with native thread-local
 storage (local-exec: `std` gives each thread a copy of the TLS segment and
 points `tp` at it) and stacks with a guard page (the main thread's
-included, 1 MiB), futex-based locks, random data (`/dev/urandom`, which
+included, 8 MiB; a stack overflow prints std's message, from a `SIGSEGV`
+handler on an alternate signal stack), futex-based locks, random data (`/dev/urandom`, which
 the system reads from a virtio entropy device), `IsTerminal` and
 `std::os::fd`, and `std::net` (TCP and UDP over IPv4 and IPv6, sockets
 being file descriptors; host names from `/etc/hosts`, then DNS). Not

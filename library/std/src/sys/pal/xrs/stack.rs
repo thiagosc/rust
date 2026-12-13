@@ -110,6 +110,17 @@ fn with_space<R>(f: impl FnOnce(&mut Space) -> R) -> R {
     r
 }
 
+/// Takes `len` bytes (a multiple of the page size) of addresses of the map
+/// region, for something else than a stack (`FileMap`).
+pub(crate) fn reserve(len: usize) -> Option<usize> {
+    with_space(|s| s.reserve(len))
+}
+
+/// Gives back addresses of `reserve`, once nothing is mapped there.
+pub(crate) fn release(base: usize, len: usize) {
+    with_space(|s| s.release(base, len));
+}
+
 /// Reserves a stack of at least `size` bytes, with a guard page below it.
 /// None when out of addresses, or of memory for the page tables.
 pub(crate) fn alloc(size: usize) -> Option<Stack> {

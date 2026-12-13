@@ -6,7 +6,11 @@
    data segment, on a page boundary, so a thread's `tp` points at its copy
    of the segment (RISC-V variant I, no TCB, local-exec). std makes each
    copy: .tdata from `__xrs_tdata_start` to `__xrs_tdata_end`, then zeros up
-   to `__xrs_tls_end`, in a block aligned to 64 bytes. */
+   to `__xrs_tls_end`, in a block aligned to 64 bytes.
+
+   Unwinding: .eh_frame and its search table .eh_frame_hdr stay in the text
+   segment. The unwinder finds them through `__executable_start`, `__etext`
+   (the code), `__GNU_EH_FRAME_HDR` and `__eh_frame`. */
 OUTPUT_ARCH(riscv)
 ENTRY(_start)
 
@@ -20,15 +24,29 @@ PHDRS
 SECTIONS
 {
     . = 0x2000000000;
+    __executable_start = .;
 
     .text : {
         KEEP(*(.text.entry))
         *(.text .text.*)
     } :text
+    __etext = .;
 
     .rodata : ALIGN(8) {
         *(.rodata .rodata.*)
         *(.srodata .srodata.*)
+        *(.gcc_except_table .gcc_except_table.*)
+    } :text
+
+    .eh_frame_hdr : {
+        __GNU_EH_FRAME_HDR = .;
+        *(.eh_frame_hdr)
+    } :text
+
+    .eh_frame : ALIGN(8) {
+        __eh_frame = .;
+        KEEP(*(.eh_frame))
+        *(.eh_frame.*)
     } :text
 
     . = ALIGN(4096);
@@ -64,7 +82,6 @@ SECTIONS
     _end = .;
 
     /DISCARD/ : {
-        *(.eh_frame .eh_frame_hdr)
         *(.comment)
     }
 }

@@ -6,9 +6,12 @@
 
 #![forbid(unsafe_op_in_unsafe_fn)]
 
+mod filemap;
 pub mod libc;
 pub(crate) mod stack;
 pub(crate) mod stack_overflow;
+
+pub use filemap::FileMap;
 pub(crate) mod tls;
 
 use crate::arch::global_asm;

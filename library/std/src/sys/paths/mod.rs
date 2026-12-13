@@ -64,10 +64,10 @@ cfg_select! {
         mod unsupported;
         mod imp {
             pub use super::unsupported::{
-                JoinPathsError, SplitPaths, SplitPathsRef, current_exe, home_dir, join_paths,
+                JoinPathsError, SplitPaths, SplitPathsRef, home_dir, join_paths,
                 split_paths, split_paths_ref,
             };
-            pub use super::xrs::{chdir, getcwd, temp_dir};
+            pub use super::xrs::{chdir, current_exe, getcwd, temp_dir};
         }
     }
     _ => {

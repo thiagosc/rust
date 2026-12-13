@@ -19,6 +19,9 @@ libc = { version = "0.2.140", features = ['rustc-dep-of-std'], default-features 
 [target.'cfg(target_os = "xous")'.dependencies]
 unwinding = { version = "0.2.7", features = ['rustc-dep-of-std', 'unwinder', 'fde-custom'], default-features = false }
 
+[target.'cfg(target_os = "xrs")'.dependencies]
+unwinding = { version = "0.2.7", features = ['rustc-dep-of-std', 'unwinder', 'fde-gnu-eh-frame-hdr'], default-features = false }
+
 [target.'cfg(target_os = "qtee")'.dependencies]
 unwinding = { version = "0.2.7", features = ['rustc-dep-of-std', 'unwinder', 'fde-static'], default-features = false }
 

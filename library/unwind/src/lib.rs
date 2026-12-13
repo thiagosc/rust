@@ -14,6 +14,10 @@
 #[cfg(not(all(windows, target_env = "msvc")))]
 extern crate libc as _;
 
+// The unwinder of xrs, in Rust: it defines the `_Unwind_*` functions.
+#[cfg(target_os = "xrs")]
+extern crate unwinding as _;
+
 cfg_select! {
     target_env = "msvc" => {
         // Windows MSVC no extra unwinder support needed
@@ -31,6 +35,7 @@ cfg_select! {
         all(target_os = "wasi", panic = "unwind"),
         target_os = "xous",
         target_os = "qtee",
+        target_os = "xrs",
     ) => {
         mod libunwind;
         pub use libunwind::*;
