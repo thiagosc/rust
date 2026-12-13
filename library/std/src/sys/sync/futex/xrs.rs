@@ -1,5 +1,5 @@
-//! Futexes of xrs: PM serves FUTEX_WAIT and FUTEX_WAKE on a u32 of the
-//! calling process.
+//! Futexes of xrs: the kernel's FUTEX_WAIT and FUTEX_WAKE traps, on a u32
+//! of the calling process.
 
 use xrs_rt::abi::ETIMEDOUT;
 use xrs_rt::posix;

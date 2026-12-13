@@ -1,7 +1,7 @@
 //! Threads of xrs. PM creates a thread in the process (THREAD_CREATE) on a
 //! stack std maps in the map region, with a guard page below it
-//! (`pal::stack`), and std gives it its own thread-local storage (`tp`). A thread ends with THREAD_EXIT, which has PM clear the thread's
-//! `alive` word once it is gone and wake whoever waits on it: `join` waits
+//! (`pal::stack`), and std gives it its own thread-local storage (`tp`). A thread ends with THREAD_EXIT, which has the kernel clear the
+//! thread's `alive` word once it is gone and wake whoever waits on it: `join` waits
 //! for that, and only then frees the stack. A detached thread's memory is
 //! freed later, by the next spawn, once its word is clear.
 
