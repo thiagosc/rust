@@ -28,10 +28,11 @@ _start:
 "#
 );
 
-/// Stack of the main thread. The one PM gives a program is 64 KiB, so std
-/// moves to one of its own, with a guard page like the other threads'.
+/// Stack of the main thread, as on Linux. The one PM gives a program is 64
+/// KiB, so std moves to one of its own, with a guard page like the other
+/// threads'. Its pages get their memory on first touch.
 #[cfg(not(test))]
-const MAIN_STACK_SIZE: usize = 1024 * 1024;
+const MAIN_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 #[cfg(not(test))]
 #[unsafe(no_mangle)]

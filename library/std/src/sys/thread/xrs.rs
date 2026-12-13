@@ -15,9 +15,9 @@ use crate::thread::ThreadInit;
 use crate::time::Duration;
 use crate::{io, mem};
 
-/// The pages of a stack are real memory, all mapped when the thread starts,
-/// so stacks stay small.
-pub const DEFAULT_MIN_STACK_SIZE: usize = 256 * 1024;
+/// As on Linux. The pages of a stack are only reserved: each one gets its
+/// memory the first time the thread touches it.
+pub const DEFAULT_MIN_STACK_SIZE: usize = 2 * 1024 * 1024;
 
 /// What a thread needs, shared by it and its `Thread` handle. `tls` comes
 /// first: the start code loads `tp` from offset 0.

@@ -1,7 +1,9 @@
 //! Stacks of the threads, the main thread's included. Each one lives in the
 //! map region (`MAP_BASE..MAP_END`), where VM maps memory at an address the
 //! process chooses, with one unmapped page below it: a stack overflow
-//! faults on that page (SIGSEGV) instead of writing over other memory.
+//! faults on that page (SIGSEGV) instead of writing over other memory. The
+//! pages are only reserved (MAP_LAZY): each one gets its memory the first
+//! time it is touched, so a big stack costs only what the thread uses.
 //!
 //! The process keeps track of its own addresses here. Only std uses the
 //! map region in a std program; a std program links two copies of
@@ -98,13 +100,13 @@ fn with_space<R>(f: impl FnOnce(&mut Space) -> R) -> R {
     r
 }
 
-/// Maps a stack of at least `size` bytes, with a guard page below it.
-/// None when out of memory or addresses.
+/// Reserves a stack of at least `size` bytes, with a guard page below it.
+/// None when out of addresses, or of memory for the page tables.
 pub(crate) fn alloc(size: usize) -> Option<Stack> {
     let size = size.max(1).checked_next_multiple_of(PAGE_SIZE)?;
     let len = size.checked_add(PAGE_SIZE)?;
     let base = with_space(|s| s.reserve(len))?;
-    if posix::map((base + PAGE_SIZE) as u64, size as u64).is_err() {
+    if posix::map_lazy((base + PAGE_SIZE) as u64, size as u64).is_err() {
         with_space(|s| s.release(base, len));
         return None;
     }
