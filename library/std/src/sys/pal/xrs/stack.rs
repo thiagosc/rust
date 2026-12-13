@@ -26,6 +26,16 @@ impl Stack {
     pub(crate) fn top(&self) -> usize {
         self.base + self.len
     }
+
+    /// The guard page: a fault there is a stack overflow.
+    pub(crate) fn guard(&self) -> crate::ops::Range<usize> {
+        self.base..self.base + PAGE_SIZE
+    }
+
+    /// The mapped bytes, above the guard page.
+    pub(crate) fn usable(&self) -> crate::ops::Range<usize> {
+        self.base + PAGE_SIZE..self.top()
+    }
 }
 
 /// The addresses of the map region in use: everything below `next` except

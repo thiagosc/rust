@@ -10,6 +10,7 @@ use xrs_rt::posix;
 use crate::num::NonZero;
 use crate::sync::atomic::{Atomic, AtomicU32, Ordering};
 use crate::sys::pal::stack::{self, Stack};
+use crate::sys::pal::stack_overflow;
 use crate::sys::pal::{cvt, tls};
 use crate::thread::ThreadInit;
 use crate::time::Duration;
@@ -92,7 +93,11 @@ extern "C" fn thread_main(control: *mut Control) -> ! {
     let init = unsafe { (*control).init.take() };
     if let Some(init) = init {
         let rust_start = init.init();
+        // An alternate signal stack, for the stack overflow message.
+        // SAFETY: as above.
+        let handler = stack_overflow::Handler::new(unsafe { (*control).stack.guard() });
         rust_start();
+        drop(handler);
         // SAFETY: the thread's code is done.
         unsafe { crate::sys::thread_local::destructors::run() };
         crate::rt::thread_cleanup();

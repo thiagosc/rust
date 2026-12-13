@@ -8,6 +8,7 @@
 
 pub mod libc;
 pub(crate) mod stack;
+pub(crate) mod stack_overflow;
 pub(crate) mod tls;
 
 use crate::arch::global_asm;
@@ -48,8 +49,11 @@ extern "C" fn __xrs_std_start(argc: isize, argv: *const *const u8) -> ! {
     // never freed: the process ends on it. PM's stays mapped, and argv and
     // the environment stay in it.
     match stack::alloc(MAIN_STACK_SIZE) {
-        // SAFETY: the stack is mapped and nothing else uses it.
-        Some(s) => unsafe { run_on_stack(argc, argv, s.top()) },
+        Some(s) => {
+            stack_overflow::set_guard(s.guard());
+            // SAFETY: the stack is mapped and nothing else uses it.
+            unsafe { run_on_stack(argc, argv, s.top()) }
+        }
         None => run_main(argc, argv),
     }
 }
@@ -87,6 +91,7 @@ pub unsafe fn init(argc: isize, argv: *const *const u8, _sigpipe: u8) {
             crate::sys::env::init(argv.add(argc.max(0) as usize + 1));
         }
     }
+    stack_overflow::init();
 }
 
 // SAFETY: must be called only once during runtime cleanup.
