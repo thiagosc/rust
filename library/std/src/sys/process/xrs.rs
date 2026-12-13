@@ -30,6 +30,10 @@ pub struct Command {
     stdin: Option<Stdio>,
     stdout: Option<Stdio>,
     stderr: Option<Stdio>,
+    /// Ids the child takes on before exec (`std::os::xrs::process::CommandExt`).
+    uid: Option<u32>,
+    gid: Option<u32>,
+    groups: Option<Box<[u32]>>,
 }
 
 #[derive(Debug)]
@@ -52,7 +56,22 @@ impl Command {
             stdin: None,
             stdout: None,
             stderr: None,
+            uid: None,
+            gid: None,
+            groups: None,
         }
+    }
+
+    pub fn uid(&mut self, id: u32) {
+        self.uid = Some(id);
+    }
+
+    pub fn gid(&mut self, id: u32) {
+        self.gid = Some(id);
+    }
+
+    pub fn groups(&mut self, groups: &[u32]) {
+        self.groups = Some(Box::from(groups));
     }
 
     pub fn arg(&mut self, arg: &OsStr) {
@@ -141,7 +160,8 @@ impl Command {
         let pid = cvt(posix::fork())?;
         if pid == 0 {
             drop(report_r);
-            let e = child_exec(&paths, &argv, &envp, cwd, [&child_in, &child_out, &child_err]);
+            let ids = Ids { uid: self.uid, gid: self.gid, groups: self.groups.as_deref() };
+            let e = child_exec(&paths, &argv, &envp, cwd, ids, [&child_in, &child_out, &child_err]);
             let _ = report_w.write(&e.to_le_bytes());
             posix::exit(127);
         }
@@ -237,7 +257,16 @@ impl Stdio {
     }
 }
 
-/// In the child after the fork: sets up descriptors 0..2 and the working
+/// The ids the child takes on, if any.
+struct Ids<'a> {
+    uid: Option<u32>,
+    gid: Option<u32>,
+    groups: Option<&'a [u32]>,
+}
+
+/// In the child after the fork: sets up descriptors 0..2, the ids (groups,
+/// then group id, then user id, as on Unix; a new user id without new
+/// groups drops the supplementary groups when root may) and the working
 /// directory, then runs the program from the first of `paths` that holds
 /// one. Returns only on error, with the error.
 fn child_exec(
@@ -245,6 +274,7 @@ fn child_exec(
     argv: &[&[u8]],
     envp: &[&[u8]],
     cwd: Option<&[u8]>,
+    ids: Ids<'_>,
     stdio: [&ChildStdio; 3],
 ) -> i32 {
     for (target, s) in stdio.into_iter().enumerate() {
@@ -262,6 +292,29 @@ fn child_exec(
             }
         } else if let Err(e) = posix::dup2(src, target) {
             return e;
+        }
+    }
+    if let Some(groups) = ids.groups {
+        let r = posix::setgroups(groups);
+        if r < 0 {
+            return r;
+        }
+    } else if ids.uid.is_some() && posix::geteuid() == 0 {
+        let r = posix::setgroups(&[]);
+        if r < 0 {
+            return r;
+        }
+    }
+    if let Some(gid) = ids.gid {
+        let r = posix::setgid(gid);
+        if r < 0 {
+            return r;
+        }
+    }
+    if let Some(uid) = ids.uid {
+        let r = posix::setuid(uid);
+        if r < 0 {
+            return r;
         }
     }
     if let Some(dir) = cwd {
@@ -349,6 +402,15 @@ impl fmt::Debug for Command {
             }
             if self.stderr.is_some() {
                 debug_command.field("stderr", &self.stderr);
+            }
+            if self.uid.is_some() {
+                debug_command.field("uid", &self.uid);
+            }
+            if self.gid.is_some() {
+                debug_command.field("gid", &self.gid);
+            }
+            if self.groups.is_some() {
+                debug_command.field("groups", &self.groups);
             }
 
             debug_command.finish()

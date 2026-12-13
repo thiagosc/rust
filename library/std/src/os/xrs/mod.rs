@@ -11,6 +11,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod ffi;
+pub mod fs;
+pub mod process;
 
 /// A prelude for conveniently writing platform-specific code.
 ///
@@ -18,4 +20,10 @@ pub mod ffi;
 pub mod prelude {
     #[doc(no_inline)]
     pub use super::ffi::{OsStrExt, OsStringExt};
+    #[doc(no_inline)]
+    pub use super::fs::{
+        DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+    };
+    #[doc(no_inline)]
+    pub use super::process::CommandExt;
 }

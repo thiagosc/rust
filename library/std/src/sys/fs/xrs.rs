@@ -54,6 +54,8 @@ pub struct OpenOptions {
     create: bool,
     create_new: bool,
     pub(crate) nofollow: bool,
+    /// Permission bits of a file it creates (before the umask).
+    mode: u32,
 }
 
 #[derive(Debug)]
@@ -97,6 +99,11 @@ impl FileAttr {
     pub fn created(&self) -> io::Result<SystemTime> {
         unsupported()
     }
+
+    /// The status FS gave (`std::os::xrs::fs::MetadataExt`).
+    pub(crate) fn stat(&self) -> &Stat {
+        &self.stat
+    }
 }
 
 impl fmt::Debug for FileAttr {
@@ -116,6 +123,16 @@ impl FilePermissions {
     pub fn set_readonly(&mut self, readonly: bool) {
         if readonly { self.mode &= !0o222 } else { self.mode |= 0o222 }
     }
+
+    /// The permission bits (`std::os::xrs::fs::PermissionsExt`).
+    pub fn mode(&self) -> u32 {
+        self.mode
+    }
+
+    /// Permissions with the bits `mode`.
+    pub fn from_mode(mode: u32) -> FilePermissions {
+        FilePermissions { mode: mode & abi_fs::S_IALLUGO }
+    }
 }
 
 impl FileTimes {
@@ -129,7 +146,8 @@ impl FileTimes {
 }
 
 impl FileType {
-    fn is(&self, kind: u32) -> bool {
+    /// True if the file is of type `kind` (an `S_IF*` value).
+    pub fn is(&self, kind: u32) -> bool {
         self.mode & abi_fs::S_IFMT == kind
     }
 
@@ -156,7 +174,13 @@ impl OpenOptions {
             create: false,
             create_new: false,
             nofollow: false,
+            mode: 0o666,
         }
+    }
+
+    /// Permission bits of a created file (`std::os::xrs::fs::OpenOptionsExt`).
+    pub fn mode(&mut self, mode: u32) {
+        self.mode = mode;
     }
 
     pub fn read(&mut self, read: bool) {
@@ -218,7 +242,7 @@ impl OpenOptions {
 
 impl File {
     pub fn open(path: &Path, opts: &OpenOptions) -> io::Result<File> {
-        let fd = cvt(posix::open(bytes(path), opts.flags()?, 0o666))?;
+        let fd = cvt(posix::open(bytes(path), opts.flags()?, opts.mode))?;
         // SAFETY: a new descriptor, owned by nobody else.
         Ok(File(unsafe { FileDesc::from_raw_fd(fd) }))
     }
@@ -320,20 +344,29 @@ impl File {
         self.0.duplicate().map(File)
     }
 
-    pub fn set_permissions(&self, _perm: FilePermissions) -> io::Result<()> {
-        // FIXME(xrs): FS has CHMOD by path only; add FCHMOD.
-        unsupported()
+    pub fn set_permissions(&self, perm: FilePermissions) -> io::Result<()> {
+        cvt_status(posix::fchmod(self.0.as_raw_fd(), perm.mode))
     }
 
-    pub fn set_times(&self, _times: FileTimes) -> io::Result<()> {
-        // FIXME(xrs): FS has UTIME by path only.
-        unsupported()
+    pub fn set_times(&self, times: FileTimes) -> io::Result<()> {
+        let attr = self.file_attr()?;
+        let buf = abi_fs::Utimbuf {
+            actime: utime_secs(times.accessed, || attr.accessed())?,
+            modtime: utime_secs(times.modified, || attr.modified())?,
+        };
+        cvt_status(posix::futime(self.0.as_raw_fd(), Some(&buf)))
     }
 }
 
 impl DirBuilder {
     pub fn new() -> DirBuilder {
         DirBuilder { mode: 0o777 }
+    }
+
+    /// Permission bits of the directories it makes
+    /// (`std::os::xrs::fs::DirBuilderExt`).
+    pub fn set_mode(&mut self, mode: u32) {
+        self.mode = mode;
     }
 
     pub fn mkdir(&self, p: &Path) -> io::Result<()> {
@@ -585,8 +618,7 @@ pub fn canonicalize(p: &Path) -> io::Result<PathBuf> {
     Ok(out)
 }
 
-/// Copies a regular file and its permission bits (by path: FS has no
-/// FCHMOD).
+/// Copies a regular file and its permission bits.
 pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
     let mut reader = crate::fs::File::open(from)?;
     let attr = stat(from)?;
@@ -595,7 +627,7 @@ pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
     }
     let mut writer = crate::fs::File::create(to)?;
     let n = io::copy(&mut reader, &mut writer)?;
-    set_perm(to, attr.perm())?;
+    cvt_status(posix::fchmod(writer.as_raw_fd(), attr.perm().mode))?;
     Ok(n)
 }
 
