@@ -76,7 +76,7 @@ moto-rt = { version = "0.17", features = ['rustc-dep-of-std'], public = true }
 # The system interface of xrs. A path into a checkout of xrs next to this
 # one, until the crate is published.
 [target.'cfg(target_os = "xrs")'.dependencies]
-xrs-rt = { path = "../../../xrs/rt", features = ['rustc-dep-of-std'] }
+xrs-rt = { path = "../../../xrs-sdk/rt", features = ['rustc-dep-of-std'] }
 
 [target.'cfg(target_os = "hermit")'.dependencies]
 hermit-abi = { version = "0.5.3", features = [
