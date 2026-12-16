@@ -32,11 +32,26 @@ _start:
 "#
 );
 
-/// Stack of the main thread, as on Linux. The one PM gives a program is 64
-/// KiB, so std moves to one of its own, with a guard page like the other
-/// threads'. Its pages get their memory on first touch.
+/// Stack of the main thread: RLIMIT_STACK's soft limit, as on Linux (8
+/// MiB unless changed), within these bounds (unlimited: the most). The one
+/// PM gives a program is 64 KiB, so std moves to one of its own, with a
+/// guard page like the other threads'. Its pages get their memory on first
+/// touch, but a stack counts against RLIMIT_AS whole: when the size asked
+/// for cannot be had, 8 MiB is tried.
 #[cfg(not(test))]
 const MAIN_STACK_SIZE: usize = 8 * 1024 * 1024;
+#[cfg(not(test))]
+const MAIN_STACK_MIN: usize = 128 * 1024;
+#[cfg(not(test))]
+const MAIN_STACK_MAX: usize = 256 * 1024 * 1024;
+
+/// The size of the main thread's stack (see `MAIN_STACK_SIZE`).
+#[cfg(not(test))]
+fn main_stack_size() -> usize {
+    use xrs_rt::abi::pm::RLIMIT_STACK;
+    let cur = xrs_rt::posix::getrlimit(RLIMIT_STACK).map_or(MAIN_STACK_SIZE as u64, |l| l.cur);
+    cur.clamp(MAIN_STACK_MIN as u64, MAIN_STACK_MAX as u64) as usize
+}
 
 #[cfg(not(test))]
 #[unsafe(no_mangle)]
@@ -51,7 +66,9 @@ extern "C" fn __xrs_std_start(argc: isize, argv: *const *const u8) -> ! {
     // Without the memory for a bigger stack, stay on PM's. The stack is
     // never freed: the process ends on it. PM's stays mapped, and argv and
     // the environment stay in it.
-    match stack::alloc(MAIN_STACK_SIZE) {
+    let size = main_stack_size();
+    let stack = stack::alloc(size).or_else(|| if size > MAIN_STACK_SIZE { stack::alloc(MAIN_STACK_SIZE) } else { None });
+    match stack {
         Some(s) => {
             stack_overflow::set_guard(s.guard());
             // SAFETY: the stack is mapped and nothing else uses it.
