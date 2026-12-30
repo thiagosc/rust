@@ -19,6 +19,7 @@ pub fn decode_error_kind(errno: i32) -> io::ErrorKind {
     match -errno {
         E2BIG => ArgumentListTooLong,
         EBUSY => ResourceBusy,
+        EDEADLK => Deadlock,
         EEXIST => AlreadyExists,
         EFBIG => FileTooLarge,
         EINTR => Interrupted,

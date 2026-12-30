@@ -1,7 +1,8 @@
 //! Files of xrs: the calls of the file server (FS), through `xrs-rt`.
 //! Paths are bytes and travel as (address, length), without a NUL.
 
-use xrs_rt::abi::fs::{self as abi_fs, Stat};
+use xrs_rt::abi::EAGAIN;
+use xrs_rt::abi::fs::{self as abi_fs, LOCK_EX, LOCK_NB, LOCK_SH, LOCK_UN, Stat};
 use xrs_rt::posix;
 
 use crate::ffi::OsString;
@@ -268,23 +269,30 @@ impl File {
     }
 
     pub fn lock(&self) -> io::Result<()> {
-        unsupported()
+        cvt_status(posix::flock(self.0.as_raw_fd(), LOCK_EX))
     }
 
     pub fn lock_shared(&self) -> io::Result<()> {
-        unsupported()
+        cvt_status(posix::flock(self.0.as_raw_fd(), LOCK_SH))
     }
 
     pub fn try_lock(&self) -> Result<(), TryLockError> {
-        Err(TryLockError::Error(crate::sys::pal::unsupported_err()))
+        self.try_flock(LOCK_EX)
     }
 
     pub fn try_lock_shared(&self) -> Result<(), TryLockError> {
-        Err(TryLockError::Error(crate::sys::pal::unsupported_err()))
+        self.try_flock(LOCK_SH)
+    }
+
+    fn try_flock(&self, op: u64) -> Result<(), TryLockError> {
+        match posix::flock(self.0.as_raw_fd(), op | LOCK_NB) {
+            EAGAIN => Err(TryLockError::WouldBlock),
+            r => cvt_status(r).map_err(TryLockError::Error),
+        }
     }
 
     pub fn unlock(&self) -> io::Result<()> {
-        unsupported()
+        cvt_status(posix::flock(self.0.as_raw_fd(), LOCK_UN))
     }
 
     pub fn truncate(&self, size: u64) -> io::Result<()> {
