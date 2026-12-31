@@ -36,8 +36,9 @@ included, 8 MiB; a stack overflow prints std's message, from a `SIGSEGV`
 handler on an alternate signal stack), futex-based locks, random data (`/dev/urandom`, which
 the system reads from a virtio entropy device), `IsTerminal` and
 `std::os::fd`, and `std::net` (TCP and UDP over IPv4 and IPv6, sockets
-being file descriptors; host names from `/etc/hosts`, then DNS). Not
-supported: multicast.
+being file descriptors; host names from `/etc/hosts`, then DNS). The
+sockets between processes are in `std::os::xrs::net`. Not supported:
+multicast.
 
 ## Building the target
 

@@ -3,6 +3,8 @@
 //!
 //! Host names are looked up in `/etc/hosts` first (`localhost` without
 //! one), then with DNS through INET (`posix::resolve`).
+//!
+//! `std::os::xrs::net` builds the sockets of AF_UNIX on `Socket` too.
 
 use xrs_rt::abi::socket::*;
 use xrs_rt::abi::{EAGAIN, EINVAL};
@@ -88,11 +90,11 @@ impl Socket {
         Ok(unsafe { Socket::from_raw_fd(fd) })
     }
 
-    fn fd(&self) -> i32 {
+    pub fn fd(&self) -> i32 {
         self.0.as_raw_fd()
     }
 
-    fn setopt<T: Copy>(&self, level: u64, name: u64, value: T) -> io::Result<()> {
+    pub fn setopt<T: Copy>(&self, level: u64, name: u64, value: T) -> io::Result<()> {
         // SAFETY: the bytes of a plain value.
         let b = unsafe {
             crate::slice::from_raw_parts(&value as *const T as *const u8, mem::size_of::<T>())
@@ -100,7 +102,7 @@ impl Socket {
         cvt(posix::setsockopt(self.fd(), level, name, b))
     }
 
-    fn getopt<T: Copy + Default>(&self, level: u64, name: u64) -> io::Result<T> {
+    pub fn getopt<T: Copy + Default>(&self, level: u64, name: u64) -> io::Result<T> {
         let mut value = T::default();
         // SAFETY: the bytes of a plain value, borrowed mutably.
         let b = unsafe {
@@ -118,7 +120,7 @@ impl Socket {
         self.getopt::<i32>(level, name).map(|v| v != 0)
     }
 
-    fn set_timeout(&self, timeout: Option<Duration>, name: u64) -> io::Result<()> {
+    pub fn set_timeout(&self, timeout: Option<Duration>, name: u64) -> io::Result<()> {
         let tv = match timeout {
             Some(d) if d.is_zero() => {
                 return Err(io::const_error!(
@@ -137,7 +139,7 @@ impl Socket {
         self.setopt(SOL_SOCKET, name, tv)
     }
 
-    fn timeout(&self, name: u64) -> io::Result<Option<Duration>> {
+    pub fn timeout(&self, name: u64) -> io::Result<Option<Duration>> {
         let tv: Timeval = self.getopt(SOL_SOCKET, name)?;
         if tv.tv_sec == 0 && tv.tv_usec == 0 {
             Ok(None)
@@ -177,7 +179,7 @@ impl Socket {
         Ok((s, from_raw(&b, len)?))
     }
 
-    fn recv_with_flags(&self, buf: &mut [u8], flags: u64) -> io::Result<usize> {
+    pub fn recv_with_flags(&self, buf: &mut [u8], flags: u64) -> io::Result<usize> {
         cvt(posix::recvfrom(self.fd(), buf, flags, None)).map(|(n, _)| n)
     }
 
@@ -187,7 +189,7 @@ impl Socket {
         Ok((n, from_raw(&b, len)?))
     }
 
-    fn send(&self, buf: &[u8]) -> io::Result<usize> {
+    pub fn send(&self, buf: &[u8]) -> io::Result<usize> {
         // EPIPE rather than SIGPIPE, as std does on Unix.
         cvt(posix::sendto(self.fd(), buf, MSG_NOSIGNAL, None))
     }
@@ -202,21 +204,21 @@ impl Socket {
         from_raw(&b, len)
     }
 
-    fn duplicate(&self) -> io::Result<Socket> {
+    pub fn duplicate(&self) -> io::Result<Socket> {
         self.0.duplicate().map(Socket)
     }
 
-    fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+    pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
         let mut v = on as i32;
         cvt(posix::ioctl(self.fd(), FIONBIO, (&raw mut v).addr() as u64)).map(drop)
     }
 
-    fn take_error(&self) -> io::Result<Option<io::Error>> {
+    pub fn take_error(&self) -> io::Result<Option<io::Error>> {
         let e: i32 = self.getopt(SOL_SOCKET, SO_ERROR)?;
         Ok(if e == 0 { None } else { Some(io::Error::from_raw_os_error(e)) })
     }
 
-    fn shutdown(&self, how: Shutdown) -> io::Result<()> {
+    pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
         let how = match how {
             Shutdown::Read => SHUT_RD,
             Shutdown::Write => SHUT_WR,

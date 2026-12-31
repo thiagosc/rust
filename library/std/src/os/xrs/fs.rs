@@ -161,7 +161,7 @@ pub trait FileTypeExt {
     fn is_char_device(&self) -> bool;
     /// A FIFO (named pipe).
     fn is_fifo(&self) -> bool;
-    /// A socket (xrs has none).
+    /// The name of a socket (`std::os::xrs::net`).
     fn is_socket(&self) -> bool;
 }
 
@@ -176,7 +176,7 @@ impl FileTypeExt for fs::FileType {
         self.as_inner().is(abi_fs::S_IFIFO)
     }
     fn is_socket(&self) -> bool {
-        self.as_inner().is(0o140000)
+        self.as_inner().is(abi_fs::S_IFSOCK)
     }
 }
 
