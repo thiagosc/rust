@@ -153,6 +153,267 @@ fn peer(s: &Socket) -> io::Result<SocketAddr> {
     SocketAddr::read(|b| posix::getpeername(s.fd(), b))
 }
 
+/// Who sends, in a control message (`SocketAncillary::add_creds`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocketCred(Ucred);
+
+impl SocketCred {
+    /// The calling process, with its real user and group.
+    pub fn new() -> SocketCred {
+        let pid = posix::getpid() as i32;
+        SocketCred(Ucred { pid, uid: posix::getuid(), gid: posix::getgid() })
+    }
+
+    /// Sets the process; only root may name another.
+    pub fn set_pid(&mut self, pid: i32) {
+        self.0.pid = pid;
+    }
+
+    /// The process.
+    pub fn get_pid(&self) -> i32 {
+        self.0.pid
+    }
+
+    /// Sets the user: one of the process's, unless it is root.
+    pub fn set_uid(&mut self, uid: u32) {
+        self.0.uid = uid;
+    }
+
+    /// The user.
+    pub fn get_uid(&self) -> u32 {
+        self.0.uid
+    }
+
+    /// Sets the group: one of the process's, unless it is root.
+    pub fn set_gid(&mut self, gid: u32) {
+        self.0.gid = gid;
+    }
+
+    /// The group.
+    pub fn get_gid(&self) -> u32 {
+        self.0.gid
+    }
+}
+
+/// The `N` bytes at `at` of `b`.
+fn array<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
+    crate::array::from_fn(|k| b[at + k])
+}
+
+/// The descriptors of a control message. They belong to the receiver, who
+/// has to close them.
+#[derive(Clone, Debug)]
+pub struct ScmRights<'a>(crate::slice::ChunksExact<'a, u8>);
+
+impl Iterator for ScmRights<'_> {
+    type Item = RawFd;
+
+    fn next(&mut self) -> Option<RawFd> {
+        self.0.next().map(|b| RawFd::from_ne_bytes(array(b, 0)))
+    }
+}
+
+/// Who sent, in a control message.
+#[derive(Clone, Debug)]
+pub struct ScmCredentials<'a>(crate::slice::ChunksExact<'a, u8>);
+
+impl Iterator for ScmCredentials<'_> {
+    type Item = SocketCred;
+
+    fn next(&mut self) -> Option<SocketCred> {
+        self.0.next().map(|b| {
+            SocketCred(Ucred {
+                pid: i32::from_ne_bytes(array(b, 0)),
+                uid: u32::from_ne_bytes(array(b, 4)),
+                gid: u32::from_ne_bytes(array(b, 8)),
+            })
+        })
+    }
+}
+
+/// A control message that `Messages` does not know.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum AncillaryError {
+    /// Its level and type.
+    Unknown {
+        /// The level.
+        cmsg_level: i32,
+        /// The type.
+        cmsg_type: i32,
+    },
+}
+
+/// A control message.
+#[derive(Debug)]
+pub enum AncillaryData<'a> {
+    /// Open descriptors.
+    ScmRights(ScmRights<'a>),
+    /// Who sent.
+    ScmCredentials(ScmCredentials<'a>),
+}
+
+/// The control messages of a `SocketAncillary`.
+#[derive(Clone, Debug)]
+pub struct Messages<'a> {
+    left: &'a [u8],
+}
+
+impl<'a> Iterator for Messages<'a> {
+    type Item = Result<AncillaryData<'a>, AncillaryError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left.len() < CMSGHDR_LEN {
+            return None;
+        }
+        let len = u64::from_ne_bytes(array(self.left, 0)) as usize;
+        let cmsg_level = i32::from_ne_bytes(array(self.left, 8));
+        let cmsg_type = i32::from_ne_bytes(array(self.left, 12));
+        let data = self.left.get(CMSGHDR_LEN..len)?;
+        self.left = self.left.get(len.next_multiple_of(8)..).unwrap_or(&[]);
+        Some(match (cmsg_level as u64, cmsg_type) {
+            (SOL_SOCKET, SCM_RIGHTS) => {
+                Ok(AncillaryData::ScmRights(ScmRights(data.chunks_exact(size_of::<RawFd>()))))
+            }
+            (SOL_SOCKET, SCM_CREDENTIALS) => Ok(AncillaryData::ScmCredentials(ScmCredentials(
+                data.chunks_exact(size_of::<Ucred>()),
+            ))),
+            _ => Err(AncillaryError::Unknown { cmsg_level, cmsg_type }),
+        })
+    }
+}
+
+/// Control messages, to send or received, in a buffer of the caller.
+#[derive(Debug)]
+pub struct SocketAncillary<'a> {
+    buffer: &'a mut [u8],
+    length: usize,
+    truncated: bool,
+}
+
+impl<'a> SocketAncillary<'a> {
+    /// None yet; `buffer` limits how many there may be.
+    pub fn new(buffer: &'a mut [u8]) -> SocketAncillary<'a> {
+        SocketAncillary { buffer, length: 0, truncated: false }
+    }
+
+    /// The size of the buffer.
+    pub fn capacity(&self) -> usize {
+        self.buffer.len()
+    }
+
+    /// Whether there are none.
+    pub fn is_empty(&self) -> bool {
+        self.length == 0
+    }
+
+    /// The bytes they take.
+    pub fn len(&self) -> usize {
+        self.length
+    }
+
+    /// The control messages.
+    pub fn messages(&self) -> Messages<'_> {
+        Messages { left: &self.buffer[..self.length] }
+    }
+
+    /// Whether some that came did not fit. (Descriptors that do not are
+    /// closed.)
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Adds a message with `n` pieces of data. False: no room.
+    fn add<const N: usize>(
+        &mut self,
+        ty: i32,
+        data: impl ExactSizeIterator<Item = [u8; N]>,
+    ) -> bool {
+        self.truncated = false;
+        let len = CMSGHDR_LEN + N * data.len();
+        let Some(b) = self.buffer.get_mut(self.length..self.length + len.next_multiple_of(8))
+        else {
+            return false;
+        };
+        b.fill(0);
+        b[..8].copy_from_slice(&(len as u64).to_ne_bytes());
+        b[8..12].copy_from_slice(&(SOL_SOCKET as i32).to_ne_bytes());
+        b[12..16].copy_from_slice(&ty.to_ne_bytes());
+        for (to, from) in b[CMSGHDR_LEN..].chunks_exact_mut(N).zip(data) {
+            to.copy_from_slice(&from);
+        }
+        self.length += b.len();
+        true
+    }
+
+    /// Adds descriptors, which the receiver gets as its own; ours stay
+    /// open. False: no room.
+    pub fn add_fds(&mut self, fds: &[RawFd]) -> bool {
+        self.add(SCM_RIGHTS, fds.iter().map(|fd| fd.to_ne_bytes()))
+    }
+
+    /// Adds who sends. False: no room.
+    pub fn add_creds(&mut self, creds: &[SocketCred]) -> bool {
+        let bytes = |c: &SocketCred| {
+            let mut b = [0u8; size_of::<Ucred>()];
+            b[..4].copy_from_slice(&c.0.pid.to_ne_bytes());
+            b[4..8].copy_from_slice(&c.0.uid.to_ne_bytes());
+            b[8..].copy_from_slice(&c.0.gid.to_ne_bytes());
+            b
+        };
+        self.add(SCM_CREDENTIALS, creds.iter().map(bytes))
+    }
+
+    /// Forgets them all. (Descriptors received stay open.)
+    pub fn clear(&mut self) {
+        self.length = 0;
+        self.truncated = false;
+    }
+}
+
+/// Sends the pieces `bufs` as one message, with control messages.
+fn send_with(
+    s: &Socket,
+    bufs: &[IoSlice<'_>],
+    ancillary: &mut SocketAncillary<'_>,
+    addr: Option<&SocketAddr>,
+) -> io::Result<usize> {
+    ancillary.truncated = false;
+    let control = &ancillary.buffer[..ancillary.length];
+    let addr = addr.map(SocketAddr::as_bytes);
+    let data: Vec<u8> = bufs.iter().flat_map(|b| b.iter().copied()).collect();
+    cvt(posix::sendmsg(s.fd(), &data, MSG_NOSIGNAL, addr, control))
+}
+
+/// Receives one message into the pieces `bufs`, with its control messages:
+/// the bytes, whether it was cut, and the name of the sender.
+fn recv_with(
+    s: &Socket,
+    bufs: &mut [IoSliceMut<'_>],
+    ancillary: &mut SocketAncillary<'_>,
+) -> io::Result<(usize, bool, SocketAddr)> {
+    let mut data = vec![0u8; bufs.iter().map(|b| b.len()).sum()];
+    let mut got = None;
+    let addr = SocketAddr::read(|b| {
+        // MSG_TRUNC: the whole length of a message that is cut.
+        let flags = MSG_TRUNC | MSG_CMSG_CLOEXEC;
+        let r = posix::recvmsg(s.fd(), &mut data, flags, Some(b), ancillary.buffer)?;
+        got = Some(r);
+        Ok(r.addr_len)
+    })?;
+    let (len, control, flags) = got.map_or((0, 0, 0), |r| (r.len, r.control_len, r.flags));
+    ancillary.length = control;
+    ancillary.truncated = flags & MSG_CTRUNC != 0;
+    let n = len.min(data.len());
+    let mut left = &data[..n];
+    for b in bufs {
+        let k = b.len().min(left.len());
+        b[..k].copy_from_slice(&left[..k]);
+        left = &left[k..];
+    }
+    Ok((n, len > n, addr))
+}
+
 /// What the types of this module have in common.
 macro_rules! socket {
     ($($t:ident)*) => {$(
@@ -260,6 +521,27 @@ macro_rules! connected {
                 self.0.timeout(SO_SNDTIMEO)
             }
 
+            /// Asks for the credentials of who sends, with each message
+            /// (`AncillaryData::ScmCredentials`).
+            pub fn set_passcred(&self, passcred: bool) -> io::Result<()> {
+                self.0.setopt(SOL_SOCKET, SO_PASSCRED, passcred as i32)
+            }
+
+            /// Whether `set_passcred` was asked for.
+            pub fn passcred(&self) -> io::Result<bool> {
+                self.0.getopt::<i32>(SOL_SOCKET, SO_PASSCRED).map(|v| v != 0)
+            }
+
+            /// Sends data with control messages (open descriptors, who
+            /// sends); the bytes sent. A stream passes them with data only.
+            pub fn send_vectored_with_ancillary(
+                &self,
+                bufs: &[IoSlice<'_>],
+                ancillary: &mut SocketAncillary<'_>,
+            ) -> io::Result<usize> {
+                send_with(&self.0, bufs, ancillary, None)
+            }
+
             /// Ends the receiving, the sending or both.
             pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
                 self.0.shutdown(how)
@@ -299,6 +581,15 @@ impl UnixStream {
         let int = |k: usize| i32::from_ne_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]);
         let pid = int(0);
         Ok(UCred { uid: int(4) as u32, gid: int(8) as u32, pid: (pid != 0).then_some(pid) })
+    }
+
+    /// Reads data and the control messages that come with it.
+    pub fn recv_vectored_with_ancillary(
+        &self,
+        bufs: &mut [IoSliceMut<'_>],
+        ancillary: &mut SocketAncillary<'_>,
+    ) -> io::Result<usize> {
+        recv_with(&self.0, bufs, ancillary).map(|r| r.0)
     }
 
     /// Reads without taking what it reads.
@@ -430,6 +721,11 @@ impl UnixDatagram {
         Ok(s)
     }
 
+    /// A socket with an abstract name that the system chooses.
+    pub fn bind_any() -> io::Result<UnixDatagram> {
+        UnixDatagram::bind_addr(&SocketAddr::with_name(&[]))
+    }
+
     /// A socket with no name.
     pub fn unbound() -> io::Result<UnixDatagram> {
         new_socket(SOCK_DGRAM).map(UnixDatagram)
@@ -454,6 +750,35 @@ impl UnixDatagram {
     /// Receives a message, cut to the buffer; its length.
     pub fn recv(&self, buf: &mut [u8]) -> io::Result<usize> {
         self.0.recv_with_flags(buf, 0)
+    }
+
+    /// Receives a message with its control messages; its length and whether
+    /// it was cut.
+    pub fn recv_vectored_with_ancillary(
+        &self,
+        bufs: &mut [IoSliceMut<'_>],
+        ancillary: &mut SocketAncillary<'_>,
+    ) -> io::Result<(usize, bool)> {
+        recv_with(&self.0, bufs, ancillary).map(|r| (r.0, r.1))
+    }
+
+    /// As `recv_vectored_with_ancillary`, with the name of the sender.
+    pub fn recv_vectored_with_ancillary_from(
+        &self,
+        bufs: &mut [IoSliceMut<'_>],
+        ancillary: &mut SocketAncillary<'_>,
+    ) -> io::Result<(usize, bool, SocketAddr)> {
+        recv_with(&self.0, bufs, ancillary)
+    }
+
+    /// Sends a message with control messages to the socket bound to `path`.
+    pub fn send_vectored_with_ancillary_to<P: AsRef<Path>>(
+        &self,
+        bufs: &[IoSlice<'_>],
+        ancillary: &mut SocketAncillary<'_>,
+        path: P,
+    ) -> io::Result<usize> {
+        send_with(&self.0, bufs, ancillary, Some(&SocketAddr::from_pathname(path)?))
     }
 
     /// Receives a message, and the name of its sender.
