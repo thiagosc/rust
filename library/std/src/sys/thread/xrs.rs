@@ -10,8 +10,7 @@ use xrs_rt::posix;
 use crate::num::NonZero;
 use crate::sync::atomic::{Atomic, AtomicU32, Ordering};
 use crate::sys::pal::stack::{self, Stack};
-use crate::sys::pal::stack_overflow;
-use crate::sys::pal::{cvt, tls};
+use crate::sys::pal::{cvt, stack_overflow, tls};
 use crate::thread::ThreadInit;
 use crate::time::Duration;
 use crate::{io, mem};
@@ -77,17 +76,8 @@ pub struct Thread {
 unsafe impl Send for Thread {}
 unsafe impl Sync for Thread {}
 
-// `thread_entry` loads `tp` from offset 0.
-const _: () = assert!(mem::offset_of!(Control, tls) == 0);
-
-/// Where a new thread starts, with its control in a0: sets `tp` before any
-/// Rust code may use a thread-local.
-#[unsafe(naked)]
-unsafe extern "C" fn thread_entry(control: *mut Control) -> ! {
-    core::arch::naked_asm!("ld tp, 0(a0)", "call {main}", "1:", "j 1b", main = sym thread_main)
-}
-
-/// The thread, once `tp` is set.
+/// Where a new thread starts, with its control in a0. The kernel has set its
+/// `tp`: a signal handler may use a thread-local before this.
 extern "C" fn thread_main(control: *mut Control) -> ! {
     // SAFETY: the control lives until `alive` is 0, after this thread.
     let init = unsafe { (*control).init.take() };
@@ -120,12 +110,17 @@ impl Thread {
             return Err(no_memory());
         }
         let sp = stack.top();
-        let control =
-            Box::into_raw(Box::new(Control { tls, alive: AtomicU32::new(1), stack, init: Some(init) }));
-        let r = posix::thread_create_raw(
-            (thread_entry as *const ()).addr() as u64,
+        let control = Box::into_raw(Box::new(Control {
+            tls,
+            alive: AtomicU32::new(1),
+            stack,
+            init: Some(init),
+        }));
+        let r = posix::thread_create_tls(
+            (thread_main as *const ()).addr() as u64,
             sp as u64,
             control.addr() as u64,
+            tls.addr() as u64,
         );
         match cvt(r) {
             Ok(_) => Ok(Thread { control }),
