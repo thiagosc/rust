@@ -327,6 +327,16 @@ impl File {
         false
     }
 
+    /// Reads at `offset` (`std::os::xrs::fs::FileExt`).
+    pub fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+        self.0.read_at(buf, offset)
+    }
+
+    /// Writes at `offset` (`std::os::xrs::fs::FileExt`).
+    pub fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
+        self.0.write_at(buf, offset)
+    }
+
     pub fn flush(&self) -> io::Result<()> {
         Ok(())
     }

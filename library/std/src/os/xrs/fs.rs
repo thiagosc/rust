@@ -1,5 +1,6 @@
 //! xrs-specific extensions to the primitives in the `std::fs` module: the
-//! owner, group and permission bits of files, as on Unix.
+//! owner, group and permission bits of files, and reads and writes at a
+//! place of a file, as on Unix.
 
 #![unstable(feature = "xrs_ext", issue = "none")]
 
@@ -7,13 +8,109 @@ use xrs_rt::abi::fs::{self as abi_fs, NO_ID};
 use xrs_rt::posix;
 
 use crate::fs::{self, Permissions};
-use crate::io;
+use crate::io::{self, BorrowedCursor, IoSlice, IoSliceMut};
 use crate::os::fd::{AsFd, AsRawFd};
 use crate::os::xrs::ffi::OsStrExt;
 use crate::path::Path;
 use crate::sys::fs::FilePermissions;
 use crate::sys::cvt_status;
 use crate::sys::{AsInner, AsInnerMut, FromInner};
+
+/// Reads and writes at a place of a file, as on Unix. The position of the
+/// file (`Seek`) is neither used nor moved, so several threads may share one
+/// `File`.
+pub trait FileExt {
+    /// Reads up to `buf.len()` bytes at `offset`, counted from the start of
+    /// the file. Returns how many it read, 0 at the end of the file.
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
+
+    /// As `read_at`, into the first of `bufs` that is not empty.
+    fn read_vectored_at(&self, bufs: &mut [IoSliceMut<'_>], offset: u64) -> io::Result<usize> {
+        io::default_read_vectored(|b| self.read_at(b, offset), bufs)
+    }
+
+    /// Fills `buf` with the bytes at `offset`. An error of kind
+    /// `UnexpectedEof` if the file ends before that; what `buf` holds then is
+    /// not specified.
+    fn read_exact_at(&self, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+        while !buf.is_empty() {
+            match self.read_at(buf, offset) {
+                Ok(0) => return Err(io::Error::READ_EXACT_EOF),
+                Ok(n) => {
+                    buf = &mut buf[n..];
+                    offset += n as u64;
+                }
+                Err(e) if e.is_interrupted() => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// As `read_at`, into a buffer that may not be initialized.
+    fn read_buf_at(&self, buf: BorrowedCursor<'_, u8>, offset: u64) -> io::Result<()> {
+        io::default_read_buf(|b| self.read_at(b, offset), buf)
+    }
+
+    /// As `read_exact_at`, into a buffer that may not be initialized.
+    fn read_buf_exact_at(
+        &self,
+        mut buf: BorrowedCursor<'_, u8>,
+        mut offset: u64,
+    ) -> io::Result<()> {
+        while buf.capacity() > 0 {
+            let before = buf.written();
+            match self.read_buf_at(buf.reborrow(), offset) {
+                Ok(()) => {}
+                Err(e) if e.is_interrupted() => continue,
+                Err(e) => return Err(e),
+            }
+            let n = buf.written() - before;
+            if n == 0 {
+                return Err(io::Error::READ_EXACT_EOF);
+            }
+            offset += n as u64;
+        }
+        Ok(())
+    }
+
+    /// Writes up to `buf.len()` bytes at `offset`, counted from the start of
+    /// the file, and returns how many. Past the end of the file, the gap reads
+    /// as zeros. A file opened with `append` gets them at its end, whatever
+    /// `offset`, as on Linux.
+    fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize>;
+
+    /// As `write_at`, from the first of `bufs` that is not empty.
+    fn write_vectored_at(&self, bufs: &[IoSlice<'_>], offset: u64) -> io::Result<usize> {
+        io::default_write_vectored(|b| self.write_at(b, offset), bufs)
+    }
+
+    /// Writes all of `buf` at `offset`.
+    fn write_all_at(&self, mut buf: &[u8], mut offset: u64) -> io::Result<()> {
+        while !buf.is_empty() {
+            match self.write_at(buf, offset) {
+                Ok(0) => return Err(io::Error::WRITE_ALL_EOF),
+                Ok(n) => {
+                    buf = &buf[n..];
+                    offset += n as u64;
+                }
+                Err(e) if e.is_interrupted() => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl FileExt for fs::File {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+        self.as_inner().read_at(buf, offset)
+    }
+
+    fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
+        self.as_inner().write_at(buf, offset)
+    }
+}
 
 /// The fields of the status of a file (`stat`), as on Unix.
 pub trait MetadataExt {

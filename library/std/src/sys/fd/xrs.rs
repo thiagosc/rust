@@ -39,6 +39,17 @@ impl FileDesc {
         io::default_write_vectored(|buf| self.write(buf), bufs)
     }
 
+    /// Reads at `offset`; the file offset stays.
+    pub fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+        // An offset past i64::MAX becomes negative: EINVAL, as on Unix.
+        cvt(posix::pread(self.as_raw_fd(), buf, offset as i64))
+    }
+
+    /// Writes at `offset`; the file offset stays.
+    pub fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
+        cvt(posix::pwrite(self.as_raw_fd(), buf, offset as i64))
+    }
+
     pub fn try_clone(&self) -> io::Result<FileDesc> {
         self.duplicate()
     }
